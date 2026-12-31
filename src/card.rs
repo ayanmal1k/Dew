@@ -21,6 +21,10 @@ struct Card {
     on: Option<usize>,
 }
 
+pub fn close() {
+    drop(OPEN.take());
+}
+
 pub fn register() {
     sheet::register(NAME, Some(on_message));
 }

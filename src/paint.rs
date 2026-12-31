@@ -360,7 +360,8 @@ impl Brush {
     pub fn card(&self, states: &[bool], on: Option<usize>, dew: &Pose) -> Result<()> {
         unsafe {
             let left = SIDE + 24.0;
-            self.text("Dew is awake", &self.title, rect(left, ABOVE + 22.0, 290.0, 28.0), WHITE)?;
+            let title = if std::env::args().any(|a| a == "--installed") { "Dew is installed" } else { "Dew is awake" };
+            self.text(title, &self.title, rect(left, ABOVE + 22.0, 290.0, 28.0), WHITE)?;
             self.text(
                 "It hands your newest files to upload windows.",
                 &self.line,

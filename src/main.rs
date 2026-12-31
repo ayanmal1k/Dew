@@ -2,13 +2,17 @@
 //!
 //! dew          starts, and shows the settings; or only shows them if it is already running
 //! dew --quiet  starts without showing anything
+//! dew --uninstall  removes Dew; with --quiet it does not ask first
 //! dew --list   shows the newest files and stops
 //! dew --quit   stops the one in the background
+//!
+//! When the file is called something with "setup", it installs Dew instead.
 #![windows_subsystem = "windows"]
 
 mod card;
 mod dialog;
 mod glass;
+mod install;
 mod newest;
 mod paint;
 mod panel;
@@ -23,7 +27,7 @@ use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering::Relaxed};
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::System::Threading::CreateMutexW;
+use windows_sys::Win32::System::Threading::{CreateMutexW, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
 use windows_sys::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
 use windows_sys::Win32::UI::HiDpi::*;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
@@ -64,6 +68,10 @@ thread_local!(static WATCH: Cell<Watch> = const {
 });
 
 fn main() {
+    unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+    if install::is_setup() {
+        return install::install();
+    }
     settings::load();
     match std::env::args().nth(1).as_deref() {
         Some("--list") => {
@@ -71,13 +79,26 @@ fn main() {
                 println!("{}", f.path.display());
             }
         }
-        Some("--quit") => tell_running(WM_CLOSE),
+        Some("--quit") => stop_running(),
+        Some("--uninstall") => install::uninstall(std::env::args().nth(2).as_deref() == Some("--quiet")),
         how => unsafe { wait(how == Some("--quiet")) },
     }
 }
 
-fn tell_running(msg: u32) {
+/// Stops the one in the background, and waits until it is really gone.
+pub fn stop_running() {
+    let processes = tell_running(WM_CLOSE);
+    for process in processes {
+        unsafe {
+            WaitForSingleObject(process, 5000);
+            CloseHandle(process);
+        }
+    }
+}
+
+fn tell_running(msg: u32) -> Vec<HANDLE> {
     let name = named(NAME);
+    let mut processes = vec![];
     unsafe {
         // the first versions kept their window among the message-only ones
         for among in [null_mut(), HWND_MESSAGE] {
@@ -86,10 +107,15 @@ fn tell_running(msg: u32) {
                 let mut id = 0;
                 GetWindowThreadProcessId(running, &mut id);
                 AllowSetForegroundWindow(id);
+                let process = OpenProcess(PROCESS_SYNCHRONIZE, 0, id);
+                if !process.is_null() {
+                    processes.push(process);
+                }
                 PostMessageW(running, msg, 0, 0);
             }
         }
     }
+    processes
 }
 
 unsafe fn wait(quiet: bool) {
@@ -98,11 +124,10 @@ unsafe fn wait(quiet: bool) {
         let _only_one = CreateMutexW(null(), 0, named("Local\\DewWaiting").as_ptr());
         if GetLastError() == ERROR_ALREADY_EXISTS {
             if !quiet {
-                tell_running(SHOW);
+                _ = tell_running(SHOW);
             }
             return;
         }
-        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         panel::register();
         card::register();
         let me = GetModuleHandleW(null());
@@ -147,6 +172,9 @@ unsafe fn wait(quiet: bool) {
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
             DispatchMessageW(&msg);
         }
+        // while everything still works: windows that go away during the end of the program can block it
+        card::close();
+        panel::close();
         tray::remove(hwnd);
     }
 }

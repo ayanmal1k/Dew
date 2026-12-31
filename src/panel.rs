@@ -84,6 +84,10 @@ pub fn is_open() -> bool {
     OPEN.with(|p| p.try_borrow().map_or(true, |p| p.as_ref().is_some_and(|p| !p.done)))
 }
 
+pub fn close() {
+    drop(OPEN.take());
+}
+
 pub fn register() {
     sheet::register(NAME, Some(on_message));
 }

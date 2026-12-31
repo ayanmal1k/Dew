@@ -44,3 +44,6 @@ $menu = [C]::FindWindow('#32768', [NullString]::Value)
 Say ($menu -ne [IntPtr]::Zero) 'right click shows the menu'
 [void][C]::PostMessage($dews, 0x1F, [IntPtr]0, [IntPtr]0); Start-Sleep -Milliseconds 400
 Say ([C]::FindWindow('#32768', [NullString]::Value) -eq [IntPtr]::Zero) 'and it goes away'
+Start-Process $dew; Start-Sleep -Milliseconds 900
+Key 0x26; Key 0x20; Start-Sleep -Milliseconds 800
+Say ([C]::FindWindow('DewWaitingTest', [NullString]::Value) -eq [IntPtr]::Zero) 'the card can quit Dew'

@@ -104,6 +104,17 @@ fn set_start(on: bool) -> bool {
     }
 }
 
+/// Leaves nothing behind when Dew is removed.
+pub fn forget() {
+    set_start(false);
+    unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, APPROVED, named("Dew").as_ptr()) };
+    if let Some(file) = file() {
+        _ = std::fs::remove_file(&file);
+        // only if nothing else is in it
+        _ = std::fs::remove_dir(file.parent().unwrap());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

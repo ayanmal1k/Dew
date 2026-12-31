@@ -8,6 +8,7 @@ use std::time::SystemTime;
 use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_SYSTEM};
 use windows_sys::Win32::System::Com::CoTaskMemFree;
 use windows_sys::Win32::UI::Shell::*;
+use windows_sys::core::GUID;
 
 /// Downloads that are not finished yet, and shortcuts, which nobody means to upload.
 const SKIP: [&str; 8] = ["crdownload", "part", "partial", "download", "opdownload", "tmp", "lnk", "url"];
@@ -17,7 +18,20 @@ pub struct Found {
     pub arrived: SystemTime,
 }
 
-/// Asks Windows, because people move these folders, and OneDrive does too.
+/// Asks Windows where a folder is, because people move them, and OneDrive does too.
+pub fn known(id: &GUID) -> Option<PathBuf> {
+    unsafe {
+        let mut text = std::ptr::null_mut();
+        let ok = SHGetKnownFolderPath(id, 0, std::ptr::null_mut(), &mut text) == 0;
+        let path = ok.then(|| {
+            let len = (0..).take_while(|&i| *text.add(i) != 0).count();
+            PathBuf::from(String::from_utf16_lossy(std::slice::from_raw_parts(text, len)))
+        });
+        CoTaskMemFree(text as _);
+        path
+    }
+}
+
 fn folders() -> Vec<PathBuf> {
     // for the tests, so that they never touch anyone's own files
     if let Some(list) = std::env::var_os("DEW_FOLDERS") {
@@ -27,16 +41,7 @@ fn folders() -> Vec<PathBuf> {
         .iter()
         .enumerate()
         .filter(|(i, _)| settings::get(settings::FOLDERS + i))
-        .filter_map(|(_, id)| unsafe {
-            let mut text = std::ptr::null_mut();
-            let ok = SHGetKnownFolderPath(id, 0, std::ptr::null_mut(), &mut text) == 0;
-            let path = ok.then(|| {
-                let len = (0..).take_while(|&i| *text.add(i) != 0).count();
-                PathBuf::from(String::from_utf16_lossy(std::slice::from_raw_parts(text, len)))
-            });
-            CoTaskMemFree(text as _);
-            path
-        })
+        .filter_map(|(_, id)| known(id))
         .collect()
 }
 
